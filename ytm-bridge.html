@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YTM Bridge · hapsolutelly</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Rajdhani:400,500,600,700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Chakra+Petch:500,600,700&display=swap">
+<style>
+:root{
+  --accent:#b65cff; --accent2:#ff5ce0; --ok:#4dffb0; --bad:#ff5c7a; --warn:#ffcf4d;
+  --font-title:'Rajdhani',sans-serif; --font-label:'Chakra Petch',sans-serif;
+  --text:#f2ecff; --muted:#a995c9;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#07040f;color:var(--text);font-family:var(--font-title);font-size:17px;font-weight:500}
+body{background:radial-gradient(1200px 600px at 20% -10%,rgba(182,92,255,.18),transparent 60%),#07040f;padding:20px}
+h1,h2{margin:0;font-family:var(--font-label);text-transform:uppercase;letter-spacing:.28em}
+h1{font-size:15px;color:var(--accent2);text-shadow:0 0 10px rgba(255,92,224,.5)}
+h2{font-size:12px;color:var(--accent2);margin-bottom:12px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{font-family:var(--font-label);font-size:11px;letter-spacing:.1em;padding:5px 10px;border-radius:999px;border:1px solid rgba(182,92,255,.4);background:rgba(15,8,28,.8);color:var(--muted)}
+.pill.ok{color:var(--ok);border-color:rgba(77,255,176,.5)}
+.pill.bad{color:var(--bad);border-color:rgba(255,92,122,.5)}
+.pill.warn{color:var(--warn);border-color:rgba(255,207,77,.5)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;align-items:start}
+.panel{position:relative;padding:16px 18px;border-radius:16px;border:1px solid rgba(182,92,255,.42);
+  background:linear-gradient(135deg,rgba(15,8,28,.92),rgba(7,4,16,.95));
+  box-shadow:0 0 30px rgba(182,92,255,.18),0 10px 30px rgba(0,0,0,.5);overflow:hidden}
+.panel::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--accent2),transparent);animation:shimmer 3.4s ease-in-out infinite}
+@keyframes shimmer{0%,100%{opacity:.22}50%{opacity:1}}
+.cnr{position:absolute;width:12px;height:12px;border:1.5px solid var(--accent2);opacity:.6;pointer-events:none}
+.cnr.tl{top:6px;left:6px;border-right:0;border-bottom:0}.cnr.br{bottom:6px;right:6px;border-left:0;border-top:0}
+label{display:block;font-size:14px;color:var(--muted);margin:10px 0 3px}
+label.chk{display:flex;gap:8px;align-items:center;color:var(--text)}
+input[type=text],input[type=password],input[type=number]{width:100%;padding:7px 10px;border-radius:8px;border:1px solid rgba(182,92,255,.4);background:rgba(0,0,0,.35);color:var(--text);font:inherit}
+input:focus{outline:none;border-color:var(--accent2)}
+button{font-family:var(--font-label);font-size:12px;letter-spacing:.12em;text-transform:uppercase;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:rgba(182,92,255,.15);color:var(--text);cursor:pointer}
+button:hover{background:rgba(182,92,255,.32)}
+button.danger{border-color:var(--bad)}
+button.on{border-color:var(--ok);color:var(--ok)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+ul{list-style:none;margin:0;padding:0}
+.item{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(182,92,255,.15)}
+.item:last-child{border-bottom:0}
+.item .t{min-width:0}
+.item .t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .t small{color:var(--muted)}
+.item button{padding:4px 9px}
+.empty{color:var(--muted);font-style:italic}
+#log{max-height:260px;overflow:auto;font-size:15px}
+#log li{padding:3px 0;border-bottom:1px solid rgba(182,92,255,.1)}
+#log .ok{color:var(--ok)}#log .bad{color:var(--bad)}#log .warn{color:var(--warn)}
+.note{font-size:14px;color:var(--muted);margin-top:10px;line-height:1.35}
+@media (prefers-reduced-motion:reduce){.panel::before{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>YTM Bridge · file d’attente</h1>
+  <div class="pills">
+    <span class="pill" id="st-chat">Chat : —</span>
+    <span class="pill" id="st-ytm">YouTube Music : —</span>
+    <span class="pill">Quota YT (session) : <span id="quota">0</span></span>
+  </div>
+</header>
+
+<div class="grid">
+  <section class="panel">
+    <i class="cnr tl"></i><i class="cnr br"></i>
+    <h2>File d’attente</h2>
+    <ul id="pending"></ul>
+    <div class="row">
+      <button id="btnAccept" class="on">Demandes : ON</button>
+      <button id="btnAuth">Autoriser YouTube Music</button>
+      <button id="btnSkip">Passer le titre</button>
+      <button id="btnClear" class="danger">Vider la file</button>
+    </div>
+    <label for="testInput">Tester sans le chat (lien ou titre)</label>
+    <input type="text" id="testInput" placeholder="https://youtu.be/… ou nom du morceau">
+    <div class="row"><button id="btnTest">Envoyer le test</button></div>
+    <p class="note">Les titres demandés sont insérés <b>juste après le morceau en cours</b>, un par un, dans l’ordre d’arrivée. Ta playlist reprend ensuite.</p>
+  </section>
+
+  <section class="panel">
+    <i class="cnr tl"></i><i class="cnr br"></i>
+    <h2>Réglages</h2>
+    <div id="fields"></div>
+    <div class="row"><button id="btnSave">Appliquer</button><button id="btnKey">Tester la clé</button></div>
+    <p class="note" id="keyState">Clé : non testée.</p>
+    <p class="note">Tout est stocké dans ce navigateur uniquement (rien n’est écrit dans ce fichier). Ne partage pas ta clé API.</p>
+  </section>
+
+  <section class="panel">
+    <i class="cnr tl"></i><i class="cnr br"></i>
+    <h2>Journal</h2>
+    <ul id="log"></ul>
+  </section>
+</div>
+
+<script>
+"use strict";
+
+/* ───────── Configuration ───────── */
+const DEF = {
+  channel: "hapsolutelly",
+  bot: "robotduprout",
+  rewardId: "",
+  apiKey: "",
+  host: "http://localhost:9863",
+  minSec: 60,
+  maxSec: 600,
+  cooldown: 120,
+  maxPending: 10,
+  maxPerUser: 2,
+  block: "earrape, ear rape, bass boosted, bassboost, 10 hours, 1 hour, loop, meme, reaction, jumpscare, scream, tiktok",
+  strict: false,
+  allowVip: false,
+  allowSearch: true,
+  accepting: true
+};
+const FIELDS = [
+  ["channel", "Chaîne Twitch", "text"],
+  ["rewardId", "ID de la récompense musique (vide = il s’affiche dans le journal)", "text"],
+  ["bot", "Compte du bot qui relaie la récompense", "text"],
+  ["apiKey", "Clé YouTube Data API v3", "password"],
+  ["host", "Adresse du Companion Server de YTMDesktop", "text"],
+  ["minSec", "Durée minimale (secondes)", "number"],
+  ["maxSec", "Durée maximale (secondes)", "number"],
+  ["cooldown", "Délai entre deux demandes d’un même viewer (s)", "number"],
+  ["maxPending", "Taille maximale de la file", "number"],
+  ["maxPerUser", "Maximum de titres en attente par viewer", "number"],
+  ["block", "Mots interdits (séparés par des virgules)", "text"],
+  ["strict", "Mode strict : chaînes « - Topic » et VEVO uniquement", "checkbox"],
+  ["allowVip", "Autoriser les VIP à utiliser !ytm", "checkbox"],
+  ["allowSearch", "Autoriser la recherche par titre (coûte 100 pts de quota)", "checkbox"]
+];
+
+function loadCfg() {
+  try { return { ...DEF, ...JSON.parse(localStorage.getItem("ytmBridge") || "{}") }; }
+  catch (e) { return { ...DEF }; }
+}
+function saveCfg() {
+  try { localStorage.setItem("ytmBridge", JSON.stringify(cfg)); } catch (e) { /* stockage indisponible */ }
+}
+let cfg = loadCfg();
+
+/* ───────── Utilitaires ───────── */
+const $ = (s) => document.querySelector(s);
+
+function fmt(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+function log(msg, kind) {
+  const li = document.createElement("li");
+  if (kind) li.className = kind;
+  li.textContent = new Date().toLocaleTimeString("fr-FR") + " · " + msg;
+  const ul = $("#log");
+  ul.prepend(li);
+  while (ul.children.length > 80) ul.lastChild.remove();
+}
+function setStatus(which, level, text) {
+  const p = $("#st-" + which);
+  p.className = "pill " + level;
+  p.textContent = (which === "chat" ? "Chat : " : "YouTube Music : ") + text;
+}
+function blocklist() {
+  return String(cfg.block || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+function isoToSec(iso) {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || "");
+  if (!m) return 0;
+  return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
+}
+/* Seul l’identifiant de 11 caractères est conservé : rien d’autre du texte du viewer n’est utilisé. */
+function extractId(text) {
+  const m = /(?:youtu\.be\/|[?&]v=|\/embed\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(text);
+  return m ? m[1] : null;
+}
+
+/* ───────── YouTube Data API ───────── */
+let quota = 0;
+async function yt(endpoint, params, cost) {
+  if (!cfg.apiKey) throw new Error("clé YouTube API manquante (Réglages)");
+  const u = new URL("https://www.googleapis.com/youtube/v3/" + endpoint);
+  Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+  u.searchParams.set("key", cfg.apiKey);
+  const r = await fetch(u);
+  quota += cost;
+  $("#quota").textContent = quota;
+  if (!r.ok) {
+    let m = "HTTP " + r.status;
+    try { const j = await r.json(); m = (j.error && j.error.message) || m; } catch (e) { /* ignoré */ }
+    throw new Error(m);
+  }
+  return r.json();
+}
+
+async function searchIds(q) {
+  const j = await yt("search", { part: "snippet", q, type: "video", videoCategoryId: "10", maxResults: "3", safeSearch: "moderate" }, 100);
+  return (j.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
+}
+
+/* Filtre « est-ce vraiment de la musique ? » */
+async function validate(id) {
+  const j = await yt("videos", { part: "snippet,contentDetails,status,topicDetails", id }, 1);
+  const it = j.items && j.items[0];
+  if (!it) return { ok: false, why: "vidéo introuvable" };
+  if (it.status && it.status.privacyStatus !== "public") return { ok: false, why: "vidéo non publique" };
+  if (it.snippet.categoryId !== "10") return { ok: false, why: "pas dans la catégorie Musique" };
+  if (it.snippet.liveBroadcastContent !== "none") return { ok: false, why: "live ou premiere" };
+  if (it.contentDetails.contentRating && it.contentDetails.contentRating.ytRating === "ytAgeRestricted")
+    return { ok: false, why: "restriction d’âge" };
+
+  const dur = isoToSec(it.contentDetails.duration);
+  if (dur < cfg.minSec || dur > cfg.maxSec) return { ok: false, why: "durée " + fmt(dur) + " hors limites" };
+
+  const hay = (it.snippet.title + " " + it.snippet.channelTitle).toLowerCase();
+  const bad = blocklist().find((w) => hay.includes(w));
+  if (bad) return { ok: false, why: "mot interdit « " + bad + " »" };
+
+  const ch = it.snippet.channelTitle || "";
+  const trusted = /\s-\s*Topic$/i.test(ch) || /vevo$/i.test(ch);
+  const topics = (it.topicDetails && it.topicDetails.topicCategories) || [];
+  const musicTopic = topics.some((u) => /music/i.test(u));
+  if (cfg.strict ? !trusted : !(trusted || musicTopic)) return { ok: false, why: "chaîne non reconnue comme musicale" };
+
+  return { ok: true, title: it.snippet.title, channel: ch, dur };
+}
+
+/* ───────── API de YTMDesktop (Companion Server, v2.1 ou plus) ───────── */
+const APP_ID = "ytmbridge";
+let token = "";
+try { token = localStorage.getItem("ytmBridgeToken") || ""; } catch (e) { /* ignoré */ }
+let blockedUntil = 0;
+
+function apiBase() { return cfg.host.replace(/\/+$/, "") + "/api/v1"; }
+
+function ytmFetch(path, opt) {
+  opt = opt || {};
+  const headers = { ...(opt.headers || {}) };
+  if (token) headers.Authorization = token;
+  return fetch(apiBase() + path, { ...opt, headers });
+}
+function command(name, data) {
+  const body = data === undefined ? { command: name } : { command: name, data };
+  return ytmFetch("/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+/* Autorisation : un code est demandé, puis YTMDesktop affiche une fenêtre à accepter. */
+async function authorize() {
+  try {
+    log("Demande d’autorisation… regarde la fenêtre dans YouTube Music et clique « Autoriser ».", "warn");
+    const json = { "Content-Type": "application/json" };
+    const a = await fetch(apiBase() + "/auth/requestcode", {
+      method: "POST", headers: json,
+      body: JSON.stringify({ appId: APP_ID, appName: "YTM Bridge", appVersion: "1.0.0" })
+    });
+    if (!a.ok) throw new Error("requestcode HTTP " + a.status + " (active « Enable companion authorization »)");
+    const { code } = await a.json();
+    log("Code d’autorisation : " + code, "warn");
+    const t = await fetch(apiBase() + "/auth/request", {
+      method: "POST", headers: json, body: JSON.stringify({ appId: APP_ID, code })
+    });
+    if (!t.ok) throw new Error("autorisation refusée ou expirée (HTTP " + t.status + ")");
+    const j = await t.json();
+    token = j.token || "";
+    try { localStorage.setItem("ytmBridgeToken", token); } catch (e) { /* ignoré */ }
+    log("Autorisation YouTube Music accordée", "ok");
+    pump();
+  } catch (e) {
+    log("Autorisation impossible : " + e.message, "bad");
+  }
+}
+
+/* ───────── File d’attente ───────── */
+let pending = [];   // validées, en attente d’insertion
+let slot = null;    // titre inséré juste après le morceau en cours, pas encore joué
+const lastByUser = new Map();
+const seen = new Set();
+const seenRewards = new Set();
+
+function renderPending() {
+  const ul = $("#pending");
+  ul.textContent = "";
+  const all = (slot ? [{ ...slot, next: true }] : []).concat(pending);
+  if (!all.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "Aucune demande en attente.";
+    ul.append(li);
+    return;
+  }
+  all.forEach((p, i) => {
+    const li = document.createElement("li");
+    li.className = "item";
+    const t = document.createElement("div");
+    t.className = "t";
+    const b = document.createElement("b");
+    b.textContent = p.title;
+    const s = document.createElement("small");
+    s.textContent = (p.next ? "Prochain · " : "") + p.user + " · " + fmt(p.dur) + " · " + p.via;
+    t.append(b, s);
+    li.append(t);
+    if (!p.next) {
+      const x = document.createElement("button");
+      x.textContent = "✕";
+      x.title = "Retirer de la file";
+      x.onclick = () => { pending = pending.filter((q) => q !== p); renderPending(); log("Retiré : " + p.title, "warn"); };
+      li.append(x);
+    }
+    ul.append(li);
+  });
+}
+
+async function submit(req) {
+  if (!cfg.accepting) { log("Demandes en pause : message ignoré", "warn"); return; }
+  const now = Date.now();
+  if (req.via !== "test") {
+    if (now - (lastByUser.get(req.uid) || 0) < cfg.cooldown * 1000) { log("Délai non écoulé : " + req.user, "warn"); return; }
+    if (pending.filter((p) => p.uid === req.uid).length >= cfg.maxPerUser) { log("Trop de titres en attente : " + req.user, "warn"); return; }
+  }
+  if (pending.length >= cfg.maxPending) { log("File pleine : " + req.user, "warn"); return; }
+  lastByUser.set(req.uid, now);
+
+  const text = String(req.text).trim().slice(0, 150);
+  try {
+    let ids = [];
+    const direct = extractId(text);
+    if (direct) ids = [direct];
+    else if (cfg.allowSearch && text) ids = await searchIds(text);
+    if (!ids.length) { log("Aucun résultat pour « " + text.slice(0, 40) + " » (" + req.user + ")", "bad"); return; }
+
+    let why = "";
+    for (const id of ids) {
+      const v = await validate(id);
+      if (!v.ok) { why = v.why; continue; }
+      if (seen.has(id)) { why = "déjà demandé pendant cette session"; continue; }
+      if (pending.length >= cfg.maxPending) { why = "file pleine"; break; }
+      seen.add(id);
+      pending.push({ id, title: v.title, channel: v.channel, dur: v.dur, user: req.user, uid: req.uid, via: req.via });
+      renderPending();
+      log("Accepté : " + v.title + " (" + req.user + ")", "ok");
+      pump();
+      return;
+    }
+    log("Refusé (" + why + ") : " + req.user, "bad");
+  } catch (e) {
+    log("Erreur de validation : " + e.message, "bad");
+  }
+}
+
+let pumping = false;
+async function pump() {
+  if (pumping || Date.now() < blockedUntil) return;
+  pumping = true;
+  try {
+    const r = await ytmFetch("/state");
+    if (r.status === 401 || r.status === 403) { setStatus("ytm", "warn", "autorisation requise"); return; }
+    if (r.status === 429) { blockedUntil = Date.now() + 5000; setStatus("ytm", "warn", "limite de débit, nouvel essai"); return; }
+    if (!r.ok) { setStatus("ytm", "warn", "HTTP " + r.status); return; }
+
+    const st = await r.json();
+    const cur = st.video ? st.video.id : null;
+    const q = st.player && st.player.queue;
+    setStatus("ytm", "ok", "connecté" + (st.video && st.video.title ? " · " + String(st.video.title).slice(0, 30) : ""));
+
+    // Le titre inséré a commencé quand le morceau en cours n’est plus celui d’avant l’insertion.
+    if (slot && ((cur && cur === slot.id) || (cur && cur !== slot.base) || Date.now() - slot.t > 15 * 60e3)) {
+      slot = null;
+      renderPending();
+    }
+
+    if (!slot && pending.length) {
+      const next = pending[0];
+      let res, direct = false, lastErr = "", dbg = "";
+      if (!cur || !q) {
+        // Rien en lecture : on lance directement le titre demandé.
+        direct = true;
+        res = await command("changeVideo", { videoId: next.id });
+      } else {
+        const nItems = (q.items || []).length;
+        const len = nItems + (q.automixItems || []).length;
+        const wanted = Math.min((q.selectedItemIndex || 0) + 1, len);
+        dbg = " [index " + wanted + ", file " + nItems + "+" + (len - nItems) + "]";
+        const tries = [
+          { videoId: next.id, index: wanted },
+          { videoId: next.id, index: Math.min(wanted, nItems) },
+          { videoId: next.id, playlistId: null, index: wanted }
+        ];
+        const done = new Set();
+        for (const data of tries) {
+          const key = JSON.stringify(data);
+          if (done.has(key)) continue;
+          done.add(key);
+          res = await command("queueAdd", data);
+          if (res.ok) break;
+          lastErr = await res.text().catch(() => "");
+        }
+      }
+      if (res.ok) {
+        pending.shift();
+        slot = direct ? null : { ...next, t: Date.now(), base: cur };
+        log((direct ? "Lecture directe : " : "Ajouté après le morceau en cours : ") + next.title, "ok");
+      } else {
+        next.fails = (next.fails || 0) + 1;
+        log("Échec de l’ajout (HTTP " + res.status + ")" + dbg + " : " + String(lastErr).slice(0, 160), "bad");
+        if (next.fails >= 3) { pending.shift(); log("Abandon : " + next.title, "bad"); }
+      }
+      renderPending();
+    }
+  } catch (e) {
+    setStatus("ytm", "bad", "injoignable");
+  } finally {
+    pumping = false;
+  }
+}
+
+async function skip() {
+  try {
+    const r = await command("next");
+    log(r.ok ? "Morceau passé" : "Échec du passage (HTTP " + r.status + ")", r.ok ? "ok" : "bad");
+  } catch (e) { log("YouTube Music injoignable", "bad"); }
+}
+function clearPending() {
+  pending = [];
+  renderPending();
+  log("File vidée", "warn");
+}
+
+/* ───────── Chat Twitch (lecture anonyme, aucun token) ───────── */
+let ws = null, wsTimer = null, backoff = 1000;
+
+function parseTags(raw) {
+  const o = {};
+  raw.split(";").forEach((kv) => { const i = kv.indexOf("="); if (i > 0) o[kv.slice(0, i)] = kv.slice(i + 1); });
+  return o;
+}
+
+function connectChat() {
+  clearTimeout(wsTimer);
+  if (ws) { try { ws.onclose = null; ws.close(); } catch (e) { /* ignoré */ } }
+  const chan = String(cfg.channel || "").trim().toLowerCase().replace(/^#/, "");
+  if (!chan) { setStatus("chat", "bad", "chaîne manquante"); return; }
+  setStatus("chat", "warn", "connexion…");
+  ws = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+  ws.onopen = () => {
+    ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
+    ws.send("NICK justinfan" + Math.floor(10000 + Math.random() * 89999));
+    ws.send("JOIN #" + chan);
+  };
+  ws.onmessage = (ev) => String(ev.data).split("\r\n").forEach((l) => handleLine(l, chan));
+  ws.onclose = () => {
+    setStatus("chat", "bad", "déconnecté");
+    wsTimer = setTimeout(connectChat, backoff);
+    backoff = Math.min(backoff * 2, 30000);
+  };
+  ws.onerror = () => { /* onclose gère la reconnexion */ };
+}
+
+function handleLine(line, chan) {
+  if (!line) return;
+  if (line.startsWith("PING")) { ws.send("PONG :tmi.twitch.tv"); return; }
+  if (/ RECONNECT\b/.test(line)) { ws.close(); return; }
+  const m = /^(?:@(\S+) )?:([^! ]+)![^ ]+ PRIVMSG #\S+ :(.*)$/.exec(line);
+  if (m) { handleMessage(parseTags(m[1] || ""), m[2].toLowerCase(), m[3]); return; }
+  if (/ JOIN #/.test(line)) { setStatus("chat", "ok", "connecté à #" + chan); backoff = 1000; }
+}
+
+function handleMessage(tags, login, text) {
+  text = text.trim();
+  const badges = (tags.badges || "").split(",").map((b) => b.split("/")[0]);
+  const has = (b) => badges.includes(b);
+  const isMod = has("broadcaster") || has("moderator");
+
+  // 1) Récompense relayée par le bot : uniquement si l’auteur du message est le compte du bot.
+  if (login === String(cfg.bot).trim().toLowerCase()) {
+    const r = /^\[YTM\]\s+(.+?)\s*\|\s*(.+)$/.exec(text);
+    if (r) submit({ user: r[1].slice(0, 40), uid: "rw:" + r[1].toLowerCase(), text: r[2], via: "récompense" });
+    return;
+  }
+
+  // 1 bis) Récompense de points de chaîne avec saisie de texte : Twitch pose l’étiquette
+  //        custom-reward-id sur le message du viewer (impossible à falsifier).
+  const rid = tags["custom-reward-id"];
+  if (rid) {
+    const want = String(cfg.rewardId || "").trim();
+    if (!want) {
+      if (!seenRewards.has(rid)) {
+        seenRewards.add(rid);
+        log("Récompense détectée, identifiant : " + rid + " — colle-le dans les Réglages pour en faire la récompense musique.", "warn");
+      }
+      return;
+    }
+    if (rid === want) {
+      const name = tags["display-name"] || login;
+      const ok = has("broadcaster") || has("moderator") || has("subscriber") || has("founder") || (cfg.allowVip && has("vip"));
+      if (!ok) { log("Récompense refusée (ni abonné ni modo) : " + name, "warn"); return; }
+      submit({ user: name, uid: tags["user-id"] || login, text, via: "récompense" });
+    }
+    return;
+  }
+
+  // 2) Commandes de modération.
+  if (isMod) {
+    const c = text.toLowerCase();
+    if (c === "!skipytm") { skip(); return; }
+    if (c === "!clearytm") { clearPending(); return; }
+  }
+
+  // 3) !ytm : le rôle vient des badges posés par Twitch, impossibles à falsifier.
+  const cmd = /^!ytm\s+(.+)$/i.exec(text);
+  if (cmd) {
+    const name = tags["display-name"] || login;
+    const ok = has("broadcaster") || has("moderator") || has("subscriber") || has("founder") || (cfg.allowVip && has("vip"));
+    if (!ok) { log("!ytm refusé (ni abonné ni modo) : " + name, "warn"); return; }
+    submit({ user: name, uid: tags["user-id"] || login, text: cmd[1], via: "!ytm" });
+  }
+}
+
+/* ───────── Interface ───────── */
+function buildFields() {
+  const box = $("#fields");
+  FIELDS.forEach(([key, label, type]) => {
+    const l = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = type;
+    inp.id = "f-" + key;
+    if (type === "checkbox") {
+      l.className = "chk";
+      inp.checked = !!cfg[key];
+      inp.addEventListener("change", applyFields);
+      l.append(inp, document.createTextNode(label));
+    } else {
+      inp.value = cfg[key];
+      if (type === "number") inp.min = "0";
+      inp.addEventListener("change", applyFields);
+      l.htmlFor = inp.id;
+      l.textContent = label;
+      box.append(l);
+      box.append(inp);
+      return;
+    }
+    box.append(l);
+  });
+}
+
+function applyFields() {
+  const prev = { channel: cfg.channel, bot: cfg.bot };
+  FIELDS.forEach(([key, , type]) => {
+    const el = $("#f-" + key);
+    if (type === "checkbox") cfg[key] = el.checked;
+    else if (type === "number") cfg[key] = Math.max(0, parseInt(el.value, 10) || DEF[key]);
+    else cfg[key] = el.value.trim();
+  });
+  saveCfg();
+  log("Réglages enregistrés", "ok");
+  if (prev.channel !== cfg.channel) connectChat();
+}
+
+function syncAcceptButton() {
+  const b = $("#btnAccept");
+  b.textContent = "Demandes : " + (cfg.accepting ? "ON" : "OFF");
+  b.classList.toggle("on", cfg.accepting);
+}
+
+$("#btnSave").onclick = applyFields;
+$("#btnKey").onclick = async () => {
+  const st = $("#keyState");
+  applyFields();
+  if (!cfg.apiKey) { st.textContent = "Clé : champ vide."; return; }
+  st.textContent = "Clé : test en cours…";
+  try {
+    const j = await yt("videos", { part: "id", id: "dQw4w9WgXcQ" }, 1);
+    st.textContent = j.items && j.items.length ? "Clé : valide ✔" : "Clé : réponse inattendue.";
+    log("Clé YouTube valide", "ok");
+  } catch (e) {
+    st.textContent = "Clé : refusée (" + e.message + ")";
+    log("Clé refusée : " + e.message, "bad");
+  }
+};
+$("#btnAccept").onclick = () => { cfg.accepting = !cfg.accepting; saveCfg(); syncAcceptButton(); log("Demandes " + (cfg.accepting ? "activées" : "en pause"), "warn"); };
+$("#btnSkip").onclick = skip;
+$("#btnAuth").onclick = authorize;
+$("#btnClear").onclick = clearPending;
+$("#btnTest").onclick = () => {
+  const v = $("#testInput").value.trim();
+  if (!v) return;
+  $("#testInput").value = "";
+  submit({ user: "test", uid: "test", text: v, via: "test" });
+};
+
+buildFields();
+syncAcceptButton();
+renderPending();
+connectChat();
+pump();
+// Aucun sondage permanent : l’appli n’est interrogée que lorsqu’il y a une demande à traiter
+// (ou à suivre), plus un simple contrôle de connexion par minute.
+setInterval(() => { if (pending.length || slot) pump(); }, 10000);
+setInterval(pump, 60000);
+log("Prêt. Renseigne ta clé YouTube API dans les réglages.", "warn");
+</script>
+</body>
+</html>
