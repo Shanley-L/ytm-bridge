@@ -173,6 +173,7 @@ function setStatus(which, level, text) {
 function blocklist() {
   return String(cfg.block || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
 }
+  
 function isoToSec(iso) {
   const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || "");
   if (!m) return 0;
