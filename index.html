@@ -73,6 +73,7 @@ ul{list-style:none;margin:0;padding:0}
     <ul id="pending"></ul>
     <div class="row">
       <button id="btnAccept" class="on">Demandes : ON</button>
+      <button id="btnPing">Tester la connexion</button>
       <button id="btnAuth">Autoriser YouTube Music</button>
       <button id="btnSkip">Passer le titre</button>
       <button id="btnClear" class="danger">Vider la file</button>
@@ -106,7 +107,8 @@ ul{list-style:none;margin:0;padding:0}
 const DEF = {
   channel: "hapsolutelly",
   bot: "robotduprout",
-  rewardId: "",
+  rewardId: "d59a2ccb-03dd-462e-8dba-84d7b7338310",
+  apiGap: 2000,
   apiKey: "",
   host: "http://localhost:9863",
   minSec: 60,
@@ -122,6 +124,7 @@ const DEF = {
 };
 const FIELDS = [
   ["channel", "Chaîne Twitch", "text"],
+  ["apiGap", "Délai minimum entre deux appels à YTMDesktop (ms)", "number"],
   ["rewardId", "ID de la récompense musique (vide = il s’affiche dans le journal)", "text"],
   ["bot", "Compte du bot qui relaie la récompense", "text"],
   ["apiKey", "Clé YouTube Data API v3", "password"],
@@ -145,6 +148,7 @@ function saveCfg() {
   try { localStorage.setItem("ytmBridge", JSON.stringify(cfg)); } catch (e) { /* stockage indisponible */ }
 }
 let cfg = loadCfg();
+if (!cfg.rewardId) cfg.rewardId = DEF.rewardId;   // champ vide (autre navigateur, autre adresse) : valeur d’origine
 
 /* ───────── Utilitaires ───────── */
 const $ = (s) => document.querySelector(s);
@@ -187,7 +191,12 @@ async function yt(endpoint, params, cost) {
   const u = new URL("https://www.googleapis.com/youtube/v3/" + endpoint);
   Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
   u.searchParams.set("key", cfg.apiKey);
-  const r = await fetch(u);
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 10000);
+  let r;
+  try { r = await fetch(u, { signal: ctl.signal }); }
+  catch (e) { throw new Error(e && e.name === "AbortError" ? "YouTube ne répond pas (délai dépassé)" : e.message); }
+  finally { clearTimeout(t); }
   quota += cost;
   $("#quota").textContent = quota;
   if (!r.ok) {
@@ -236,13 +245,45 @@ let token = "";
 try { token = localStorage.getItem("ytmBridgeToken") || ""; } catch (e) { /* ignoré */ }
 let blockedUntil = 0;
 
-function apiBase() { return cfg.host.replace(/\/+$/, "") + "/api/v1"; }
+function hostRoot() {
+  let h = String(cfg.host || "").trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(h)) h = "http://" + h;   // « localhost:9863 » seul serait refusé par le navigateur
+  return h;
+}
+function apiBase() { return hostRoot() + "/api/v1"; }
 
+let lastCall = 0, chain = Promise.resolve();
 function ytmFetch(path, opt) {
   opt = opt || {};
   const headers = { ...(opt.headers || {}) };
   if (token) headers.Authorization = token;
-  return fetch(apiBase() + path, { ...opt, headers });
+  // Les appels partent un par un, séparés d’au moins « apiGap » ms, pour ne pas dépasser la limite de l’appli.
+  const run = async () => {
+    const wait = lastCall + Math.max(0, cfg.apiGap) - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastCall = Date.now();
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);   // pas de réponse en 8 s : on abandonne cet appel
+    try { return await fetch(apiBase() + path, { ...opt, headers, signal: ctl.signal }); }
+    finally { clearTimeout(t); }
+  };
+  const p = chain.then(run, run);
+  chain = p.catch(() => {});
+  return p;
+}
+function rlInfo(r) {
+  try {
+    const h = [];
+    r.headers.forEach((v, k) => { if (/ratelimit|retry/i.test(k)) h.push(k + "=" + v); });
+    return h.length ? h.join(" ") : "aucun en-tête de limite lisible";
+  } catch (e) { return ""; }
+}
+// Délai d’attente après un refus pour limite de débit : celui que l’appli indique si le navigateur peut le lire, sinon 6 s.
+function retryDelay(r) {
+  let sec = 0;
+  try { sec = parseFloat(r.headers.get("retry-after") || r.headers.get("x-ratelimit-reset") || "0"); } catch (e) { /* en-tête illisible */ }
+  if (!(sec > 0) || sec > 120) sec = 6;
+  return sec * 1000;
 }
 function command(name, data) {
   const body = data === undefined ? { command: name } : { command: name, data };
@@ -281,6 +322,7 @@ let slot = null;    // titre inséré juste après le morceau en cours, pas enco
 const lastByUser = new Map();
 const seen = new Set();
 const seenRewards = new Set();
+let firstMsg = false;
 
 function renderPending() {
   const ul = $("#pending");
@@ -308,7 +350,7 @@ function renderPending() {
       const x = document.createElement("button");
       x.textContent = "✕";
       x.title = "Retirer de la file";
-      x.onclick = () => { pending = pending.filter((q) => q !== p); renderPending(); log("Retiré : " + p.title, "warn"); };
+      x.onclick = () => { seen.delete(p.id); pending = pending.filter((q) => q !== p); renderPending(); log("Retiré : " + p.title, "warn"); };
       li.append(x);
     }
     ul.append(li);
@@ -359,7 +401,7 @@ async function pump() {
   try {
     const r = await ytmFetch("/state");
     if (r.status === 401 || r.status === 403) { setStatus("ytm", "warn", "autorisation requise"); return; }
-    if (r.status === 429) { blockedUntil = Date.now() + 5000; setStatus("ytm", "warn", "limite de débit, nouvel essai"); return; }
+    if (r.status === 429) { blockedUntil = Date.now() + retryDelay(r); setStatus("ytm", "warn", "limite de débit, reprise automatique"); log("Limite de débit sur la lecture de l’état (" + rlInfo(r) + ")", "warn"); return; }
     if (!r.ok) { setStatus("ytm", "warn", "HTTP " + r.status); return; }
 
     const st = await r.json();
@@ -396,9 +438,15 @@ async function pump() {
           if (done.has(key)) continue;
           done.add(key);
           res = await command("queueAdd", data);
-          if (res.ok) break;
+          if (res.ok || res.status === 429) break;
           lastErr = await res.text().catch(() => "");
         }
+      }
+      if (res.status === 429) {
+        blockedUntil = Date.now() + retryDelay(res);
+        setStatus("ytm", "warn", "limite de débit, reprise automatique");
+        log("Limite de débit sur l’ajout (" + rlInfo(res) + ") : « " + next.title + " » reste en attente, nouvel essai automatique", "warn");
+        return;
       }
       if (res.ok) {
         pending.shift();
@@ -407,7 +455,7 @@ async function pump() {
       } else {
         next.fails = (next.fails || 0) + 1;
         log("Échec de l’ajout (HTTP " + res.status + ")" + dbg + " : " + String(lastErr).slice(0, 160), "bad");
-        if (next.fails >= 3) { pending.shift(); log("Abandon : " + next.title, "bad"); }
+        if (next.fails >= 3) { pending.shift(); seen.delete(next.id); log("Abandon : " + next.title, "bad"); }
       }
       renderPending();
     }
@@ -425,13 +473,21 @@ async function skip() {
   } catch (e) { log("YouTube Music injoignable", "bad"); }
 }
 function clearPending() {
+  pending.forEach((p) => seen.delete(p.id));
   pending = [];
   renderPending();
   log("File vidée", "warn");
 }
 
 /* ───────── Chat Twitch (lecture anonyme, aucun token) ───────── */
-let ws = null, wsTimer = null, backoff = 1000;
+let ws = null, wsTimer = null, backoff = 1000, lastRx = Date.now(), connStart = 0;
+let msgCount = 0, lastMsgAt = 0, curChan = "", joined = false;
+function chatPill() {
+  if (!joined) return;
+  const ago = lastMsgAt ? Math.round((Date.now() - lastMsgAt) / 1000) : null;
+  setStatus("chat", "ok", "connecté à #" + curChan + " · " + msgCount + " msg" + (ago === null ? "" : " · dernier il y a " + (ago < 90 ? ago + " s" : Math.round(ago / 60) + " min")));
+}
+setInterval(chatPill, 5000);
 
 function parseTags(raw) {
   const o = {};
@@ -444,15 +500,20 @@ function connectChat() {
   if (ws) { try { ws.onclose = null; ws.close(); } catch (e) { /* ignoré */ } }
   const chan = String(cfg.channel || "").trim().toLowerCase().replace(/^#/, "");
   if (!chan) { setStatus("chat", "bad", "chaîne manquante"); return; }
+  joined = false;
+  curChan = chan;
   setStatus("chat", "warn", "connexion…");
+  connStart = Date.now();
+  lastRx = Date.now();
   ws = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
   ws.onopen = () => {
     ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
     ws.send("NICK justinfan" + Math.floor(10000 + Math.random() * 89999));
     ws.send("JOIN #" + chan);
   };
-  ws.onmessage = (ev) => String(ev.data).split("\r\n").forEach((l) => handleLine(l, chan));
+  ws.onmessage = (ev) => { lastRx = Date.now(); String(ev.data).split("\r\n").forEach((l) => handleLine(l, chan)); };
   ws.onclose = () => {
+    joined = false;
     setStatus("chat", "bad", "déconnecté");
     wsTimer = setTimeout(connectChat, backoff);
     backoff = Math.min(backoff * 2, 30000);
@@ -460,17 +521,36 @@ function connectChat() {
   ws.onerror = () => { /* onclose gère la reconnexion */ };
 }
 
+/* Surveillance : Twitch répond à un PING ; sans aucune nouvelle pendant 2 min 30, la connexion est morte
+   (veille du PC, wifi coupé, onglet gelé par le navigateur) : on se reconnecte. */
+function chatWatchdog() {
+  if (!ws || ws.readyState === 3) { connectChat(); return; }
+  if (ws.readyState === 0) { if (Date.now() - connStart > 15000) connectChat(); return; }
+  if (ws.readyState !== 1) return;
+  if (Date.now() - lastRx > 150000) { log("Chat : plus aucun signe de vie, reconnexion", "warn"); connectChat(); return; }
+  try { ws.send("PING :keepalive"); } catch (e) { /* ignoré */ }
+}
+setInterval(chatWatchdog, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) chatWatchdog(); });
+window.addEventListener("online", () => connectChat());
+
 function handleLine(line, chan) {
   if (!line) return;
   if (line.startsWith("PING")) { ws.send("PONG :tmi.twitch.tv"); return; }
   if (/ RECONNECT\b/.test(line)) { ws.close(); return; }
   const m = /^(?:@(\S+) )?:([^! ]+)![^ ]+ PRIVMSG #\S+ :(.*)$/.exec(line);
-  if (m) { handleMessage(parseTags(m[1] || ""), m[2].toLowerCase(), m[3]); return; }
-  if (/ JOIN #/.test(line)) { setStatus("chat", "ok", "connecté à #" + chan); backoff = 1000; }
+  if (m) {
+    msgCount++; lastMsgAt = Date.now();
+    if (!firstMsg) { firstMsg = true; log("Chat : lecture des messages OK (premier message reçu)", "ok"); }
+    handleMessage(parseTags(m[1] || ""), m[2].toLowerCase(), m[3]);
+    return;
+  }
+  if (/ JOIN #/.test(line)) { joined = true; chatPill(); backoff = 1000; }
 }
 
 function handleMessage(tags, login, text) {
   text = text.trim();
+  if (tags["reply-parent-msg-id"]) text = text.replace(/^@\S+\s+/, "");   // réponse à un message : Twitch ajoute « @pseudo » devant
   const badges = (tags.badges || "").split(",").map((b) => b.split("/")[0]);
   const has = (b) => badges.includes(b);
   const isMod = has("broadcaster") || has("moderator");
@@ -487,13 +567,14 @@ function handleMessage(tags, login, text) {
   const rid = tags["custom-reward-id"];
   if (rid) {
     const want = String(cfg.rewardId || "").trim();
-    if (!want) {
-      if (!seenRewards.has(rid)) {
-        seenRewards.add(rid);
-        log("Récompense détectée, identifiant : " + rid + " — colle-le dans les Réglages pour en faire la récompense musique.", "warn");
-      }
-      return;
+    if (!seenRewards.has(rid)) {
+      seenRewards.add(rid);
+      const note = !want ? " — colle-le dans les Réglages pour en faire la récompense musique."
+        : rid === want ? " (c’est la récompense musique)"
+        : " (différent de celui des Réglages : ignorée)";
+      log("Récompense à texte détectée, identifiant : " + rid + note, rid === want ? "ok" : "warn");
     }
+    if (!want) return;
     if (rid === want) {
       const name = tags["display-name"] || login;
       const ok = has("broadcaster") || has("moderator") || has("subscriber") || has("founder") || (cfg.allowVip && has("vip"));
@@ -514,6 +595,7 @@ function handleMessage(tags, login, text) {
   const cmd = /^!ytm\s+(.+)$/i.exec(text);
   if (cmd) {
     const name = tags["display-name"] || login;
+    log("!ytm reçu de " + name + " (badges : " + (tags.badges || "aucun") + ")");
     const ok = has("broadcaster") || has("moderator") || has("subscriber") || has("founder") || (cfg.allowVip && has("vip"));
     if (!ok) { log("!ytm refusé (ni abonné ni modo) : " + name, "warn"); return; }
     submit({ user: name, uid: tags["user-id"] || login, text: cmd[1], via: "!ytm" });
@@ -584,6 +666,16 @@ $("#btnKey").onclick = async () => {
 $("#btnAccept").onclick = () => { cfg.accepting = !cfg.accepting; saveCfg(); syncAcceptButton(); log("Demandes " + (cfg.accepting ? "activées" : "en pause"), "warn"); };
 $("#btnSkip").onclick = skip;
 $("#btnAuth").onclick = authorize;
+$("#btnPing").onclick = async () => {
+  const root = hostRoot();
+  try {
+    const r = await fetch(root + "/metadata");
+    const j = await r.json();
+    log("Serveur joignable et lisible : " + JSON.stringify(j).slice(0, 140), "ok");
+  } catch (e) {
+    log("Connexion impossible : " + e.message + " — soit l’appli ne répond pas sur " + root + ", soit le navigateur bloque l’accès (voir « Allow browser communication » dans YTMDesktop, et la barre d’adresse du navigateur).", "bad");
+  }
+};
 $("#btnClear").onclick = clearPending;
 $("#btnTest").onclick = () => {
   const v = $("#testInput").value.trim();
@@ -599,8 +691,13 @@ connectChat();
 pump();
 // Aucun sondage permanent : l’appli n’est interrogée que lorsqu’il y a une demande à traiter
 // (ou à suivre), plus un simple contrôle de connexion par minute.
-setInterval(() => { if (pending.length || slot) pump(); }, 10000);
-setInterval(pump, 60000);
+// Rythme adaptatif : rapide seulement quand un titre attend son insertion,
+// lent pendant qu’on attend qu’un titre inséré démarre, très lent au repos.
+function schedulePump() {
+  const delay = pending.length && !slot ? 8000 : slot ? 30000 : 120000;
+  setTimeout(() => { Promise.resolve(pump()).finally(schedulePump); }, delay);
+}
+schedulePump();
 log("Prêt. Renseigne ta clé YouTube API dans les réglages.", "warn");
 </script>
 </body>
